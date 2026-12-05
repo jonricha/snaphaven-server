@@ -75,6 +75,8 @@ jobs:
   build-macos:
     name: Build macOS (ARM64 & AMD64)
     runs-on: macos-latest
+    outputs:
+      macos_sha256: ${{ steps.macos_checksum.outputs.sha256 }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -94,6 +96,13 @@ jobs:
         run: |
           chmod +x macservice/build_mac_app.sh
           ./macservice/build_mac_app.sh
+
+      - name: Compute macOS Tarball SHA256
+        id: macos_checksum
+        run: |
+          SHA256=$(shasum -a 256 macservice/SnapHavenServer-macOS.tar.gz | awk '{print $1}')
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "macOS tarball SHA256: $SHA256"
 
       - name: Build & Sign Mac App Store Package (.pkg)
         timeout-minutes: 10
@@ -306,4 +315,61 @@ jobs:
           build-args: |
             VERSION=${{ github.ref_name }}
             COMMIT=${{ github.sha }}
+
+  # --------------------------------------------------------------------------
+  # 5. Update Homebrew Tap (Formula & Cask)
+  # --------------------------------------------------------------------------
+  update-homebrew-tap:
+    name: Update Homebrew Tap
+    needs: build-macos
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Homebrew Tap Token
+        id: check_token
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN not configured; skipping Homebrew tap update."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout jonricha/homebrew-tap
+        if: steps.check_token.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: jonricha/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update Formula & Cask
+        if: steps.check_token.outputs.enabled == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA256: ${{ needs.build-macos.outputs.macos_sha256 }}
+        run: |
+          VERSION="${TAG#v}"
+          cd homebrew-tap
+
+          sed -i -E "s|(releases/download/)v[^/]+(/SnapHavenServer-macOS\.tar\.gz)|\1${TAG}\2|" Formula/snaphaven-server.rb
+          sed -i -E "s|^  version \".*\"|  version \"${VERSION}\"|" Formula/snaphaven-server.rb
+          sed -i -E "s|^  sha256 \".*\"|  sha256 \"${SHA256}\"|" Formula/snaphaven-server.rb
+
+          sed -i -E "s|^  version \".*\"|  version \"${VERSION}\"|" Casks/snaphaven-server.rb
+          sed -i -E "s|^  sha256 \".*\"|  sha256 \"${SHA256}\"|" Casks/snaphaven-server.rb
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet; then
+            echo "Homebrew tap is already up to date."
+          else
+            git add Formula/snaphaven-server.rb Casks/snaphaven-server.rb
+            git commit -m "snaphaven-server ${VERSION}"
+            git push
+          fi
+
 
