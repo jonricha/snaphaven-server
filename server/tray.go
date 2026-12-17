@@ -46,7 +46,9 @@ func (t *TrayApp) Run() {
 
 func (t *TrayApp) onReady() {
 	ts := GetTrayStrings()
-	if runtime.GOOS != "darwin" {
+	if runtime.GOOS == "darwin" {
+		systray.SetTitle("")
+	} else {
 		systray.SetTitle("SnapHaven")
 	}
 	systray.SetTooltip("SnapHaven Server " + GetFormattedVersion())
@@ -62,7 +64,13 @@ func (t *TrayApp) onReady() {
 	mStatus.Disable()
 
 	mQR := systray.AddMenuItem(ts.ShowQRCode, ts.ShowQRTooltip)
-	mDashboard := systray.AddMenuItem(ts.OpenDashboard, ts.DashTooltip)
+	dashTitle := ts.OpenDashboard
+	dashTooltip := ts.DashTooltip
+	if runtime.GOOS == "darwin" {
+		dashTitle = "Open SnapHaven Window"
+		dashTooltip = "Show the SnapHaven Server window"
+	}
+	mDashboard := systray.AddMenuItem(dashTitle, dashTooltip)
 	mPhotos := systray.AddMenuItem(ts.OpenPhotosFolder, ts.PhotosFolderTooltip)
 	mSettings := systray.AddMenuItem(ts.Settings, ts.SettingsTooltip)
 	mLogs := systray.AddMenuItem(ts.ViewLogs, ts.LogsTooltip)
@@ -83,6 +91,18 @@ func (t *TrayApp) onReady() {
 	// Attach the menu to NSStatusItem on macOS (no-op on Windows/Linux).
 	systray.CreateMenu()
 
+	if runtime.GOOS == "darwin" {
+		InitNativeMacUI(t.serverMgr, t.setupServer, t.updater, func(running bool) {
+			if running {
+				mStatus.SetTitle(ts.StatusRunning)
+				mToggle.SetTitle(ts.PauseServer)
+			} else {
+				mStatus.SetTitle(ts.StatusStopped)
+				mToggle.SetTitle(ts.StartServer)
+			}
+		})
+	}
+
 	if t.updater != nil && mCheckUpdate != nil {
 		t.updater.SetUpdateCallback(func(info *UpdateInfo) {
 			mCheckUpdate.SetTitle(fmt.Sprintf(ts.InstallUpdate, info.Version))
@@ -90,10 +110,18 @@ func (t *TrayApp) onReady() {
 	}
 
 	mQR.Click(func() {
+		if runtime.GOOS == "darwin" {
+			ShowNativeMacWindow(MacTabPairing)
+			return
+		}
 		OpenBrowser(t.setupServer.ServerURL + "/#pairing")
 	})
 
 	mDashboard.Click(func() {
+		if runtime.GOOS == "darwin" {
+			ShowNativeMacWindow(MacTabStatus)
+			return
+		}
 		OpenBrowser(t.setupServer.ServerURL + "/")
 	})
 
@@ -106,10 +134,18 @@ func (t *TrayApp) onReady() {
 	})
 
 	mSettings.Click(func() {
+		if runtime.GOOS == "darwin" {
+			ShowNativeMacWindow(MacTabSettings)
+			return
+		}
 		OpenBrowser(t.setupServer.ServerURL + "/#settings")
 	})
 
 	mLogs.Click(func() {
+		if runtime.GOOS == "darwin" {
+			ShowNativeMacWindow(MacTabLogs)
+			return
+		}
 		OpenBrowser(t.setupServer.ServerURL + "/#logs")
 	})
 
@@ -132,7 +168,9 @@ func (t *TrayApp) onReady() {
 				}
 			}
 
-			if t.setupServer != nil {
+			if runtime.GOOS == "darwin" {
+				ShowNativeMacWindow(MacTabStatus)
+			} else if t.setupServer != nil {
 				OpenBrowser(t.setupServer.ServerURL + "/#settings")
 			}
 			if t.updater != nil {
@@ -143,7 +181,7 @@ func (t *TrayApp) onReady() {
 
 	mAbout.Click(func() {
 		go ShowAboutDialog(GetVersion(), GetCommit(), GetBuildTime())
-		if t.setupServer != nil {
+		if runtime.GOOS != "darwin" && t.setupServer != nil {
 			OpenBrowser(t.setupServer.ServerURL + "/#about")
 		}
 	})
@@ -159,6 +197,7 @@ func (t *TrayApp) onReady() {
 				mToggle.SetTitle(ts.PauseServer)
 			}
 		}
+		NotifyNativeMacUIStateChanged()
 	})
 
 	mQuit.Click(func() {

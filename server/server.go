@@ -867,7 +867,11 @@ func main() {
 	// 1. Ensure only one instance of SnapHaven Server runs at a time
 	_, isSingle := EnsureSingleInstance()
 	if !isSingle {
-		// When a duplicate instance is triggered (e.g. clicking Open in App Store / Start Menu),
+		// On macOS, activate the existing native window instead of launching Safari.
+		if ActivateExistingNativeMacInstance() {
+			os.Exit(0)
+		}
+		// When a duplicate instance is triggered (e.g. clicking Open in Start Menu),
 		// launch or show the active server's web dashboard in the browser, then cleanly exit.
 		if url := FindActiveSetupURL(); url != "" {
 			OpenBrowser(url)

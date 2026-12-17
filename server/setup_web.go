@@ -692,7 +692,7 @@ const dashboardHTMLTemplate = `<!DOCTYPE html>
                 <div id="devicesLoading" style="text-align: center; padding: 30px; color: var(--text-muted);">Loading paired devices...</div>
                 <div id="devicesEmpty" style="display: none; text-align: center; padding: 30px; color: var(--text-muted);">
                     <div style="font-size: 2rem; margin-bottom: 8px;">📱</div>
-                    No mobile devices have paired yet.<br>Scan the QR code under the <strong>Pairing QR Code</strong> tab using the SnapHaven Android app.
+                    No mobile devices have paired yet.<br>Scan the QR code under the <strong>Pairing QR Code</strong> tab using the SnapHaven mobile app.
                     <div style="margin-top: 14px;">
                         <a class="playstore-link" href="https://play.google.com/store/apps/details?id=app.snaphaven" target="_blank" rel="noopener noreferrer">
                             ▶ Get Android App on Google Play
@@ -1828,6 +1828,7 @@ func (s *SetupServer) start(allowBrowserLaunch bool) {
 			fp := hex.EncodeToString(h[:])
 			s.DeviceManager.RegisterDevice(serialHex, fp, req.DeviceName, req.DeviceModel)
 			LogEvent(fmt.Sprintf("📱 New device paired: %s (Model: %s, Serial: %s)", req.DeviceName, req.DeviceModel, serialHex))
+			NotifyNativeMacUIStateChanged()
 		}
 
 		json.NewEncoder(w).Encode(PairResponse{Success: true, Certificate: string(certBundle)})
@@ -1950,7 +1951,7 @@ func (s *SetupServer) start(allowBrowserLaunch bool) {
 			_ = os.WriteFile(qrFile, []byte(pairingJSON), 0644)
 		}
 
-		if allowBrowserLaunch && (s.ConfigManager.Config.OpenBrowserOnLaunch || s.ConfigManager.IsFirstRun() || IsStorePackage()) && !IsHeadless() {
+		if runtime.GOOS != "darwin" && allowBrowserLaunch && (s.ConfigManager.Config.OpenBrowserOnLaunch || s.ConfigManager.IsFirstRun() || IsStorePackage()) && !IsHeadless() {
 			OpenBrowser(serverURL)
 		}
 		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
